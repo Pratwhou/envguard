@@ -1,0 +1,35 @@
+{
+  "name": "envguard-cli",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI to catch .env drift, validate typed env schemas, redact secrets, and sync .env.example safely.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Pratwhou",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Pratwhou/envguard.git"
+  },
+  "bin": {
+    "envguard": "./bin/envguard.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "start": "node ./bin/envguard.ts"
+  },
+  "keywords": [
+    "cli",
+    "dotenv",
+    "env",
+    "typescript",
+    "security",
+    "validation",
+    "secrets",
+    "devops"
+  ]
+}
