@@ -1,7 +1,7 @@
 # envguard
 
 [![CI](https://github.com/Pratwhou/envguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Pratwhou/envguard/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-%3E%3D22.6-339933.svg)](https://nodejs.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](package.json)
 
@@ -104,4 +104,4 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and check open
 
 ## License
 
-MIT © 2026 Pratwhou
+GNU AGPLv3 © 2026 Pratwhou — see [LICENSE](LICENSE). Open-source contributions are welcome; derivative works and modified hosted services must remain open source under AGPLv3.
