@@ -22,7 +22,7 @@ Usage:
 Common Options:
   --env <path>        Path to env file (default: .env)
   --example <path>    Path to example/schema file (default: .env.example)
-  --format <fmt>      Output format: text | json | github (default: text)
+  --format <fmt>      Output format: text | json | github | sarif (scan only, default: text)
   --strict            Treat drift warnings and duplicates as errors (check)
   --allow-empty       Allow empty required variables (check)
   --staged            Scan git staged files (scan)
@@ -79,9 +79,11 @@ function getStringFlag(flags: Map<string, string | boolean>, name: string, fallb
   return typeof val === 'string' && val.length > 0 ? val : fallback;
 }
 
-function parseFormat(raw: string): OutputFormat {
+function parseFormat(raw: string, command: string): OutputFormat {
+  if (command === 'scan' && raw === 'sarif') return raw;
   if (raw === 'json' || raw === 'github' || raw === 'text') return raw;
-  throw new Error(`Invalid --format "${raw}". Expected text, json, or github.`);
+  const formats = command === 'scan' ? 'text, json, github, or sarif' : 'text, json, or github';
+  throw new Error(`Invalid --format "${raw}". Expected ${formats}.`);
 }
 
 const STARTER_EXAMPLE = `# Server port (1-65535) @type=port @required
@@ -113,7 +115,7 @@ export function runCli(argv: string[]): number {
     return 0;
   }
 
-  const format = parseFormat(getStringFlag(flags, 'format', 'text'));
+  const format = parseFormat(getStringFlag(flags, 'format', 'text'), command);
 
   switch (command) {
     case 'check': {

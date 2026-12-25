@@ -1,6 +1,7 @@
+import path from 'node:path';
 import type { CheckIssue, DiffEntry, SecretFinding } from './types.ts';
 
-export type OutputFormat = 'text' | 'json' | 'github';
+export type OutputFormat = 'text' | 'json' | 'github' | 'sarif';
 
 const USE_COLOR = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
 
@@ -43,7 +44,42 @@ export function formatCheckIssues(issues: CheckIssue[], format: OutputFormat): s
   return lines.join('\n');
 }
 
+function formatSarif(findings: SecretFinding[]): string {
+  const rules = [...new Set(findings.map((f) => f.ruleId))].map((id) => ({ id }));
+  const results = findings.map((f) => {
+    const uri = path.relative(process.cwd(), f.file).split(path.sep).map(encodeURIComponent).join('/');
+    // An entropy match can include an inline comment, making a short value look long enough to preview.
+    const text = f.ruleId === 'high-entropy-secret'
+      ? 'High-entropy value assigned to a sensitive key (****)'
+      : `${f.message} (${f.preview})`;
+    return {
+      ruleId: f.ruleId,
+      level: f.severity,
+      message: { text },
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri },
+            region: { startLine: f.line },
+          },
+        },
+      ],
+    };
+  });
+  return JSON.stringify(
+    {
+      $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+      version: '2.1.0',
+      runs: [{ tool: { driver: { name: 'envguard', rules } }, results }],
+    },
+    null,
+    2,
+  );
+}
+
 export function formatSecretFindings(findings: SecretFinding[], format: OutputFormat): string {
+  if (format === 'sarif') return formatSarif(findings);
+
   if (format === 'json') {
     return JSON.stringify(
       {
