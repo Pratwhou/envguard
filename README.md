@@ -63,7 +63,40 @@ Detects AWS access keys, GitHub tokens, Stripe live keys, API keys, Slack tokens
 ```bash
 envguard scan .env config/app.env
 envguard scan --staged
+envguard scan config/app.env --format sarif > envguard.sarif
 ```
+
+#### GitHub code scanning
+
+Run `scan --format sarif` from the repository root to get SARIF 2.1.0 with relative file locations and masked previews. A clean scan writes an empty results list. Findings still set exit code 1, so the [upload step](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file) runs even if the scan fails.
+
+This workflow expects envguard at `./bin/envguard.ts`. Replace `.env.example` with a tracked file in your repository. The first step after setup checks that the file exists so a missing input cannot silently produce a clean scan.
+
+```yaml
+name: Scan environment files
+on: [push]
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: test -f .env.example
+      - id: scan
+        run: node ./bin/envguard.ts scan .env.example --format sarif > envguard.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && steps.scan.outcome != 'skipped' }}
+        with:
+          sarif_file: envguard.sarif
+```
+
+SARIF fully hides high-entropy values, which can include trailing comments. Signature-based findings include the scanner’s masked preview.
 
 ### `envguard sync` — Keep `.env.example` in sync safely
 

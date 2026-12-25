@@ -390,6 +390,74 @@ describe('CLI end-to-end', () => {
     }
   });
 
+  it('emits SARIF locations and masked previews for scan errors and warnings', () => {
+    const dir = makeTempDir();
+    try {
+      const aws = 'AKIA' + '1234567890ABCDEF';
+      const password = 'aB2#cD4!' + 'eF6$gH8%';
+      const name = 'config #1.env';
+      fs.writeFileSync(path.join(dir, name), `PORT=3000\nAWS_KEY=${aws}\nPASSWORD=${password}\nSECOND=${aws}\n`);
+      const result = runBin(['scan', name, '--format', 'sarif'], dir);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, '');
+      assert.ok(!result.stdout.includes(aws));
+      assert.ok(!result.stdout.includes(password));
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.version, '2.1.0');
+      const [run] = report.runs;
+      assert.equal(run.tool.driver.name, 'envguard');
+      assert.deepEqual(run.tool.driver.rules.map((r: { id: string }) => r.id), ['aws-access-key', 'high-entropy-secret']);
+      assert.equal(run.results.length, 3);
+      const [error, warning] = run.results;
+      assert.equal(error.ruleId, 'aws-access-key');
+      assert.equal(error.level, 'error');
+      assert.ok(error.message.text.includes(maskSecret(aws)));
+      assert.deepEqual(error.locations[0].physicalLocation, {
+        artifactLocation: { uri: 'config%20%231.env' },
+        region: { startLine: 2 },
+      });
+      assert.equal(warning.ruleId, 'high-entropy-secret');
+      assert.equal(warning.level, 'warning');
+      assert.ok(warning.message.text.includes('****'));
+      assert.equal(warning.locations[0].physicalLocation.region.startLine, 3);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not expose a short value next to a long inline comment in SARIF', () => {
+    const dir = makeTempDir();
+    try {
+      const pin = '48' + '29';
+      fs.writeFileSync(path.join(dir, '.env'), `PASSWORD=${pin} # synthetic example\nAPI_KEY="${pin}" # another example\n`);
+      const result = runBin(['scan', '--format', 'sarif'], dir);
+      assert.equal(result.status, 1);
+      assert.ok(!result.stdout.includes(pin));
+      const findings = JSON.parse(result.stdout).runs[0].results;
+      assert.equal(findings.length, 2);
+      for (const finding of findings) assert.ok(finding.message.text.includes('****'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns an empty SARIF run for a clean scan and rejects SARIF on other commands', () => {
+    const dir = makeTempDir();
+    try {
+      fs.writeFileSync(path.join(dir, '.env'), 'PORT=3000\n');
+      const clean = runBin(['scan', '--format', 'sarif'], dir);
+      assert.equal(clean.status, 0);
+      assert.deepEqual(JSON.parse(clean.stdout).runs[0].results, []);
+      for (const command of ['check', 'diff', 'sync']) {
+        const result = runBin([command, '--format', 'sarif'], dir);
+        assert.equal(result.status, 2);
+        assert.match(result.stderr, /Invalid --format/);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('runs scan and diff end-to-end', () => {
     const dir = makeTempDir();
     try {
