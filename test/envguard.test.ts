@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { parseSchema } from '../src/schema.ts';
 import {
   checkEnv,
   diffEnvs,
@@ -337,7 +338,87 @@ describe('syncExample', () => {
   });
 });
 
+describe('YAML schema', () => {
+  it('reads quoted scalars, comments, patterns and both enum styles', () => {
+    const schema = parseSchema([
+      '\uFEFFMODE:',
+      '  description: "Mode: #1" # retained hash',
+      '  enum: [dev, "test,local", \'it\'\'s prod\']',
+      '  required: false',
+      'TAG:',
+      "  pattern: '^v\\d+$'",
+      '  type: string',
+      '  enum:',
+      '    - v1',
+      '    - v2',
+    ].join('\r\n'), 'rules.yaml');
+    assert.deepEqual(schema.entries.get('MODE')?.rule, {
+      description: 'Mode: #1', enumValues: ['dev', 'test,local', "it's prod"], required: false, optional: true,
+    });
+    assert.deepEqual(schema.entries.get('TAG')?.rule, {
+      pattern: '^v\\d+$', type: 'string', enumValues: ['v1', 'v2'],
+    });
+  });
+
+  it('keeps apostrophes inside plain scalars and still recognizes comments and commas', () => {
+    const schema = parseSchema([
+      'NAME:',
+      "  enum: [O'Brien, Alice]",
+      "  pattern: ^O'Brien$ # team",
+      "  description: It's ready # comment",
+      'USER:',
+      "  pattern: ^['a-z]+$ # allowed",
+    ].join('\n'), 'rules.yaml');
+    assert.deepEqual(schema.entries.get('NAME')?.rule, {
+      enumValues: ["O'Brien", 'Alice'], pattern: "^O'Brien$", description: "It's ready",
+    });
+    assert.equal(schema.entries.get('USER')?.rule.pattern, "^['a-z]+$");
+  });
+
+  it('rejects malformed or unsupported rules with a file and line', () => {
+    for (const bad of [
+      '  type: bogus', '  required: sometimes', '  enum: []', '  enum: [dev, ]',
+      '  enum:', '  unknown: true', '  pattern: "["', '  description: "open',
+      '  type: port\n  type: int', '  type: bool\nKEY:', '  type: string\n    required: false',
+    ]) {
+      assert.throws(() => parseSchema('KEY:\n' + bad, 'rules.yaml'), /rules\.yaml:[23]/);
+    }
+  });
+
+  it('combines example and YAML rules by field and preserves their source locations', () => {
+    const example = parseEnv('# @type=port @required\nPORT=80\n# @optional\nMODE=dev\nOTHER=', 'example');
+    const schema = parseSchema('PORT:\n  required: false\nMODE:\n  required: true\nNEW:\n  type: bool', 'rules.yaml');
+    const issues = checkEnv(parseEnv('PORT=bad\n# @type=string\nNEW=nope\nEXTRA=x'), example, { schema, strict: true });
+    assert.deepEqual(issues.map(i => [i.key, i.code]), [
+      ['PORT', 'INVALID_TYPE'], ['MODE', 'MISSING_KEY'], ['OTHER', 'MISSING_KEY'],
+      ['NEW', 'INVALID_TYPE'], ['EXTRA', 'EXTRA_KEY'],
+    ]);
+    assert.match(issues[1].message, /rules\.yaml:3/);
+    assert.match(issues[2].message, /example:5/);
+    assert.equal(issues[4].severity, 'error');
+    assert.deepEqual(checkEnv(parseEnv('MODE=dev\nOTHER=x\nNEW=true'), example, { schema }), []);
+  });
+});
+
 describe('CLI end-to-end', () => {
+  it('checks a standalone YAML schema and reports configuration errors separately', (t) => {
+    const dir = makeTempDir();
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(dir, '.env'), 'MODE=other\nTAG=bad\n');
+    fs.writeFileSync(path.join(dir, 'rules.yaml'), "MODE:\n  enum: [dev, test]\nTAG:\n  pattern: '^v\\d+$'\n");
+    const result = runBin(['check', '--schema', 'rules.yaml', '--format', 'json'], dir);
+    assert.equal(result.status, 1);
+    assert.deepEqual(JSON.parse(result.stdout).issues.map((i: { code: string }) => i.code), ['INVALID_ENUM', 'PATTERN_MISMATCH']);
+    fs.writeFileSync(path.join(dir, '.env'), 'MODE=test\nTAG=v2\n');
+    assert.equal(runBin(['check', '--schema=rules.yaml'], dir).status, 0);
+    fs.writeFileSync(path.join(dir, '.env.example'), 'EXAMPLE_ONLY=\n');
+    assert.match(runBin(['check', '--schema', 'rules.yaml'], dir).stdout, /EXAMPLE_ONLY/);
+    assert.equal(runBin(['check', '--schema'], dir).status, 2);
+    assert.equal(runBin(['check', '--schema', 'missing.yaml'], dir).status, 2);
+    fs.writeFileSync(path.join(dir, 'rules.yaml'), 'MODE:\n  typo: string\n');
+    assert.match(runBin(['check', '--schema', 'rules.yaml'], dir).stderr, /rules\.yaml:2/);
+  });
+
   it('prints help and version', () => {
     const help = runBin(['--help']);
     assert.equal(help.status, 0);

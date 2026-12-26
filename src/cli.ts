@@ -4,6 +4,7 @@ import { diffEnvs } from './differ.ts';
 import { formatCheckIssues, formatDiff, formatSecretFindings } from './formatter.ts';
 import type { OutputFormat } from './formatter.ts';
 import { parseEnvFile } from './parser.ts';
+import { parseSchema } from './schema.ts';
 import { getStagedFiles, scanFiles } from './scanner.ts';
 import { syncExample } from './sync.ts';
 import { checkEnv } from './validator.ts';
@@ -22,6 +23,7 @@ Usage:
 Common Options:
   --env <path>        Path to env file (default: .env)
   --example <path>    Path to example/schema file (default: .env.example)
+  --schema <path>     YAML rules for check, alone or with --example
   --format <fmt>      Output format: text | json | github | sarif (scan only, default: text)
   --strict            Treat drift warnings and duplicates as errors (check)
   --allow-empty       Allow empty required variables (check)
@@ -55,7 +57,7 @@ function parseArgs(argv: string[]): ParsedArgs {
       } else {
         const key = token.slice(2);
         const next = argv[i + 1];
-        if (next && !next.startsWith('-') && (key === 'env' || key === 'example' || key === 'format')) {
+        if (next && !next.startsWith('-') && (key === 'env' || key === 'example' || key === 'format' || key === 'schema')) {
           flags.set(key, next);
           i++;
         } else {
@@ -127,7 +129,10 @@ export function runCli(argv: string[]): number {
       }
       const envParsed = parseEnvFile(envPath);
       const exampleParsed = fs.existsSync(examplePath) ? parseEnvFile(examplePath) : undefined;
+      const schemaPath = getStringFlag(flags, 'schema', '');
+      if (flags.has('schema') && !schemaPath) throw new Error('--schema requires a file path');
       const issues = checkEnv(envParsed, exampleParsed, {
+        schema: schemaPath ? parseSchema(fs.readFileSync(schemaPath, 'utf8'), schemaPath) : undefined,
         strict: Boolean(flags.get('strict')),
         allowEmpty: Boolean(flags.get('allow-empty')),
       });
