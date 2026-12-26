@@ -56,6 +56,35 @@ envguard check --strict --format github
 envguard check --env .env.local --example .env.example --format json
 ```
 
+#### Standalone YAML rules
+
+Run `envguard check --schema .env.schema.yaml` to validate a file without
+adding annotations to `.env.example`. For example, save these rules in
+`.env.schema.yaml`.
+
+```yaml
+PORT:
+  type: port
+  description: "Port for the local server"
+MODE:
+  enum: [development, test, production]
+  required: true
+BUILD_TAG:
+  required: false
+  pattern: '^v\d+$'
+```
+
+The check uses keys from both the schema and the example (the default
+`.env.example` or the file given by `--example`). YAML overrides only the
+fields it supplies, including any matching inline annotations. Keys are
+required by default. Use `required: false` for an optional key.
+
+The built-in reader supports this small YAML subset. Indent fields by two
+spaces. Use plain, single-quoted or JSON double-quoted values. For `enum`,
+use a bracketed list or one `- value` per line indented by four spaces.
+Single quotes preserve backslashes in patterns. A missing file, an unknown
+field or a malformed rule exits with code 2.
+
 ### `envguard scan` — Catch secret leaks before commit
 
 Detects AWS access keys, GitHub tokens, Stripe live keys, API keys, Slack tokens, Discord bot tokens, private key headers, database URLs with embedded passwords, and high-entropy values on sensitive keys while ignoring placeholders like `changeme` or `YOUR_API_KEY`. Always masks previews (`first4****last4`).

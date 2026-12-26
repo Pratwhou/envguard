@@ -1,3 +1,4 @@
+import type { Schema } from './schema.ts';
 import type { CheckIssue, ParsedEnv, RuleSpec, RuleType } from './types.ts';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -48,6 +49,7 @@ function validateType(type: RuleType, value: string): string | null {
 export interface CheckOptions {
   strict?: boolean;
   allowEmpty?: boolean;
+  schema?: Schema;
 }
 
 function validateValueAgainstRule(
@@ -144,22 +146,30 @@ export function checkEnv(
         message: `${dup.key}: duplicate key in example file (first defined on line ${dup.firstLine})`,
       });
     }
+  }
 
-    for (const key of exampleParsed.order) {
-      const exEntry = exampleParsed.entries.get(key);
-      if (!exEntry) continue;
-      const isOptional = Boolean(exEntry.rule.optional) && !exEntry.rule.required;
+  const { schema } = options;
+  if (exampleParsed || schema) {
+    const keys = new Set(exampleParsed?.order);
+    for (const key of schema?.entries.keys() ?? []) keys.add(key);
+    for (const key of keys) {
+      const example = exampleParsed?.entries.get(key);
+      const declaration = schema?.entries.get(key);
+      const source = declaration ?? example;
+      if (!source) continue;
+      const isOptional = declaration?.rule.optional ?? (example?.rule.optional && !example.rule.required);
       const envEntry = envParsed.entries.get(key);
 
       if (!envEntry) {
         if (!isOptional) {
+          const file = declaration ? schema?.filePath : exampleParsed?.filePath;
           issues.push({
             severity: 'error',
             code: 'MISSING_KEY',
             key,
             file: envParsed.filePath,
-            line: exEntry.line,
-            message: `${key}: missing required variable (declared in ${exampleParsed.filePath}:${exEntry.line})`,
+            line: source.line,
+            message: `${key}: missing required variable (declared in ${file}:${source.line})`,
           });
         }
         continue;
@@ -177,12 +187,13 @@ export function checkEnv(
         continue;
       }
 
-      const mergedRule: RuleSpec = { ...exEntry.rule, ...envEntry.rule };
+      const mergedRule: RuleSpec = { ...example?.rule, ...envEntry.rule, ...declaration?.rule };
       validateValueAgainstRule(key, envEntry.value, mergedRule, envParsed.filePath, envEntry.line, issues);
     }
 
+    const sources = [exampleParsed?.filePath, schema?.filePath].filter(Boolean).join(' and ');
     for (const key of envParsed.order) {
-      if (!exampleParsed.entries.has(key)) {
+      if (!keys.has(key)) {
         const envEntry = envParsed.entries.get(key);
         if (!envEntry) continue;
         issues.push({
@@ -191,7 +202,7 @@ export function checkEnv(
           key,
           file: envParsed.filePath,
           line: envEntry.line,
-          message: `${key}: present in ${envParsed.filePath} but missing from ${exampleParsed.filePath}`,
+          message: `${key}: present in ${envParsed.filePath} but missing from ${sources}`,
         });
       }
     }

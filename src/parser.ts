@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import type { DuplicateKey, EnvEntry, ParsedEnv, RawLine, RuleSpec, RuleType } from './types.ts';
 
-const VALID_TYPES = new Set<string>([
+export const VALID_TYPES = new Set<string>([
   'string',
   'int',
   'number',
